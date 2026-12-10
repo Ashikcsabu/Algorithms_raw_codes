@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gold Oracle: linear regression gold rate predictor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Playfair+Display:wght@600&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main class="wrap">
+  <div class="top"><span class="brand">GOLD ORACLE</span><button class="ghost" id="theme" aria-label="Toggle light and dark theme">Theme</button></div>
+  <h1>Gold Oracle</h1>
+  <p class="tag">A linear regression model reads the last 7 days of fine gold prices and predicts tomorrow’s rate.</p>
+
+  <section class="card" aria-label="Price chart">
+    <div class="bar"><b>LAST 7 DAYS + FORECAST</b><button class="ghost" id="unit">Per gram</button></div>
+    <div class="chart" id="chart"><div class="empty">Press the button to fetch the latest prices and run the model.</div><div class="tip" id="tip"></div></div>
+    <div class="bars" id="bars" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="go" id="go">PREDICT TOMORROW’S GOLD RATE</button>
+    <div class="status" id="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card result" id="result" aria-live="polite">
+    <div class="lab">TOMORROW’S PREDICTED RATE</div>
+    <div class="big" id="big">₹0</div>
+    <div class="chips"><span class="chip" id="delta"></span><span class="chip" id="slope"></span></div>
+  </section>
+
+  <p class="note">Made with Flask and a linear regression written from scratch. A straight line through 7 days is a learning demo, not financial advice.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const inr = (n, d = 2) => new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: d}).format(n);
+let DATA = null, MULT = 1, ac;
+
+function chime(){ try{
+  ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+  [988, 1319].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * .12;
+    o.type = "triangle"; o.frequency.value = f; g.gain.setValueAtTime(.06, t); g.gain.exponentialRampToValueAtTime(.001, t + .35);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .4); });
+}catch(e){} }
+
+// same maths as run_linear_regression() in model_services.py (used only to draw the trend line)
+function fit(y){ const n = y.length, x = y.map((_, i) => i + 1), xb = x.reduce((a, b) => a + b) / n, yb = y.reduce((a, b) => a + b) / n;
+  let num = 0, den = 0; y.forEach((v, i) => { num += (x[i] - xb) * (v - yb); den += (x[i] - xb) ** 2; });
+  const b1 = num / den; return {b1, b0: yb - b1 * xb}; }
+
+function draw(){
+  const p = DATA.prices.map(v => v * MULT), pred = DATA.predicted_price_next_day * MULT, n = p.length, {b0, b1} = fit(p);
+  const W = 640, H = 300, L = 62, R = 24, T = 22, B = 40, all = [...p, pred, b0 + b1, b0 + b1 * (n + 1)];
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo || 1) * .15; lo -= pad; hi += pad;
+  const X = i => L + i * (W - L - R) / n, Y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const pts = p.map((v, i) => [X(i), Y(v)]), path = pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join(" ");
+  const area = path + ` L${pts[n-1][0]} ${H-B} L${pts[0][0]} ${H-B} Z`, px = X(n), py = Y(pred);
+  let g = ""; for (let k = 0; k <= 3; k++){ const v = lo + (hi - lo) * k / 3, y = Y(v);
+    g += `<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-8}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--mute)">${Math.round(v).toLocaleString("en-IN")}</text>`; }
+  const lab = (x, t, a) => `<text x="${x}" y="${H-14}" text-anchor="${a}" font-size="11" fill="var(--mute)">${t}</text>`;
+  $("chart").querySelector(".empty")?.remove(); $("chart").querySelector("svg")?.remove();
+  $("chart").insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gold price chart with prediction">
+    <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--gold)" stop-opacity=".35"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0"/></linearGradient></defs>
+    ${g}<path d="${area}" fill="url(#ag)"/>
+    <line x1="${X(0)}" y1="${Y(b0+b1)}" x2="${px}" y2="${Y(b0+b1*(n+1))}" stroke="var(--mute)" stroke-dasharray="5 5" opacity=".7"/>
+    <path class="line" pathLength="1" d="${path}" fill="none" stroke="var(--gold)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="${pts[n-1][0]}" y1="${pts[n-1][1]}" x2="${px}" y2="${py}" stroke="var(--gold2)" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+    ${pts.map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="4.5" fill="var(--panel)" stroke="var(--gold)" stroke-width="2.5" data-t="${DATA.dates[i]}: ${inr(p[i])}"/>`).join("")}
+    <circle class="pulse" cx="${px}" cy="${py}" r="6" fill="var(--gold2)"/>
+    <circle cx="${px}" cy="${py}" r="7" fill="var(--gold2)" stroke="var(--panel)" stroke-width="2.5" data-t="Tomorrow: ${inr(pred)}"/>
+    ${lab(X(0), DATA.dates[0], "start")}${lab(X(n-1), DATA.dates[n-1], "middle")}${lab(px, "Tomorrow", "end")}</svg>`);
+  const tip = $("tip"), box = $("chart");
+  box.querySelectorAll("circle[data-t]").forEach(c => {
+    c.style.cursor = "pointer"; c.style.pointerEvents = "all";
+    c.addEventListener("pointerenter", () => { const a = c.getBoundingClientRect(), b = box.getBoundingClientRect();
+      tip.textContent = c.dataset.t; tip.style.left = a.left - b.left + a.width / 2 + "px"; tip.style.top = a.top - b.top + "px"; tip.style.opacity = 1; });
+    c.addEventListener("pointerleave", () => tip.style.opacity = 0);
+  });
+}
+
+function showResult(first){
+  const last = DATA.prices[DATA.prices.length - 1] * MULT, pred = DATA.predicted_price_next_day * MULT, d = pred - last, pct = d / last * 100, {b1} = fit(DATA.prices.map(v => v * MULT));
+  $("result").classList.add("on");
+  const dl = $("delta"); dl.className = "chip " + (d >= 0 ? "up" : "down"); dl.textContent = (d >= 0 ? "▲ " : "▼ ") + inr(Math.abs(d)) + " (" + Math.abs(pct).toFixed(2) + "%) vs last price";
+  $("slope").textContent = "Trend " + (b1 >= 0 ? "+" : "−") + inr(Math.abs(b1)) + " per day";
+  const t0 = performance.now(), el = $("big");
+  const step = t => { const k = Math.min(1, (t - t0) / (first ? 1000 : 1)); el.textContent = inr(last + (pred - last) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+$("go").onclick = async () => {
+  const btn = $("go"), st = $("status");
+  btn.disabled = true; $("bars").classList.add("on"); st.className = "status";
+  st.textContent = "Reading the last 7 days of gold prices. The first request of the day can take about 20 seconds.";
+  try{
+    const res = await fetch("{{ url_for('predict') }}", {method: "POST"}), out = await res.json();
+    if (!res.ok || out.error) throw new Error(out.error || "Request failed");
+    DATA = out; draw(); showResult(true); chime(); st.textContent = "Done. Tap the dots to see each day.";
+    $("result").scrollIntoView({behavior: "smooth", block: "nearest"});
+  }catch(e){ st.className = "status err"; st.textContent = e.message || "Server not reachable. Is app.py running?"; }
+  btn.disabled = false; $("bars").classList.remove("on"); btn.textContent = "PREDICT AGAIN";
+};
+$("unit").onclick = () => { MULT = MULT === 1 ? 10 : 1; $("unit").textContent = MULT === 1 ? "Per gram" : "Per 10 grams"; $("unit").classList.toggle("on", MULT === 10); if (DATA){ draw(); showResult(false); } };
+$("theme").onclick = () => { const r = document.documentElement, dark = getComputedStyle(r).getPropertyValue("--bg").trim() === "#0e0c07"; r.dataset.theme = dark ? "light" : "dark"; };
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Battery Oracle</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>BATTERY ORACLE</h1>
+      <p>Drag the sliders. A regression model trained on 12 phones guesses your battery drain.</p>
+    </div>
+    <button id="theme" aria-label="Toggle light and dark theme">THEME</button>
+  </div>
+
+  <div class="grid">
+    <section class="box" aria-label="Controls">
+      <h2>1. PICK A SCENARIO</h2>
+      <div class="chips" id="chips"></div>
+      {% for f in features %}
+      <div class="row">
+        <label for="s{{ loop.index0 }}"><span>{{ f.name }}</span><b id="v{{ loop.index0 }}">{{ f.default }}</b></label>
+        <input type="range" id="s{{ loop.index0 }}" min="{{ f.min }}" max="{{ f.max }}" step="1" value="{{ f.default }}">
+      </div>
+      {% endfor %}
+    </section>
+
+    <section class="box read" aria-live="polite">
+      <h2>2. THE ORACLE SAYS</h2>
+      <div class="bat"><div class="cells" id="cells"></div><div class="nub"></div></div>
+      <div class="num" id="pred">0.00</div>
+      <p>% battery lost per hour</p>
+      <div class="msg" id="msg"></div>
+      <div class="stat"><span>FULL CHARGE LASTS</span><b id="hrs">0 h</b></div>
+      <div class="stat"><span>MODEL FIT (R²)</span><b id="r2">0</b></div>
+    </section>
+  </div>
+</main>
+
+<script>
+// Data comes from Flask (model_services.py)
+const PRESETS = {{ presets | tojson }};
+const COUNT = {{ features | length }};
+const PREDICT_URL = "{{ url_for('predict') }}";
+
+const $ = id => document.getElementById(id);
+const cells = $("cells");
+for (let i = 0; i < 10; i++) cells.insertAdjacentHTML("beforeend", '<div class="cell"></div>');
+
+const state = Array.from({length: COUNT}, (_, j) => +$("s" + j).value);
+
+// 8-bit beep (unchanged)
+let ac;
+function beep(f){
+  try{
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = "square"; o.frequency.value = f; g.gain.value = .03;
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + .05);
+  }catch(e){}
+}
+
+// Scenario buttons
+PRESETS.forEach(p => {
+  const b = document.createElement("button");
+  b.textContent = p.name;
+  b.onclick = () => { p.values.forEach((v, j) => state[j] = v); beep(520); render(); };
+  $("chips").appendChild(b);
+});
+
+// Sliders
+for (let j = 0; j < COUNT; j++){
+  $("s" + j).addEventListener("input", e => { state[j] = +e.target.value; beep(200 + state[j] * 3); render(); });
+}
+
+// Ask the Python backend, then draw the answer
+let reqId = 0;
+async function render(){
+  state.forEach((v, j) => { $("s" + j).value = v; $("v" + j).textContent = v; });
+  const myId = ++reqId;
+  try{
+    const res = await fetch(PREDICT_URL, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({values: state})
+    });
+    const out = await res.json();
+    if (myId !== reqId) return;               // ignore old, slower replies
+    if (out.error) throw new Error(out.error);
+    draw(out);
+  }catch(err){
+    $("msg").textContent = "Server not reachable. Is app.py running?";
+  }
+}
+
+function draw(out){
+  const p = out.drain;
+  const left = Math.max(0, Math.min(10, Math.round((100 - p * 5) / 10)));
+  const col = p < 6 ? "var(--ok)" : p < 9 ? "var(--warn)" : "var(--bad)";
+  [...cells.children].forEach((c, i) => c.style.background = i < left ? col : "transparent");
+  $("pred").textContent = p.toFixed(2);
+  $("hrs").textContent = out.hours_left ? out.hours_left + " h" : "n/a";
+  $("r2").textContent = out.r2;
+  $("msg").textContent = p < 5 ? "Chill mode. Your phone is sipping power."
+    : p < 7.5 ? "Normal day. Nothing scary here."
+    : p < 10 ? "Getting hungry. Keep a charger close."
+    : "BOSS FIGHT! Your battery will not survive.";
+}
+
+$("theme").onclick = () => {
+  const r = document.documentElement;
+  const dark = getComputedStyle(r).getPropertyValue("--bg").trim() === "#17112b";
+  r.dataset.theme = dark ? "light" : "dark";
+};
+
+render();
+</script>
+</body>
+</html>

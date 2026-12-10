@@ -38,3 +38,14 @@ jobs:
             git commit -m "Update gold prices"
             git push
           fi
+
+      - name: Upload prices.json to PythonAnywhere
+        env:
+          PA_USER: ${{ secrets.PA_USER }}
+          PA_TOKEN: ${{ secrets.PA_TOKEN }}
+        run: |
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Token $PA_TOKEN" \
+            -F "content=@$PROJECT_DIR/prices.json" \
+            "https://www.pythonanywhere.com/api/v0/user/$PA_USER/files/path/home/$PA_USER/gold_data/prices.json"
+          echo "Uploaded to PythonAnywhere"

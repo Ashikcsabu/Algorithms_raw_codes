@@ -1,6 +1,3 @@
-env:
-  PROJECT_DIR: "01.linear_regression/gold_prize_predictor_project"
-
 name: Update gold prices
 
 on:
@@ -12,7 +9,7 @@ permissions:
   contents: write              # lets the workflow commit prices.json
 
 env:
-  PROJECT_DIR: "."             # change to your project folder if it is inside a bigger repo
+  PROJECT_DIR: "01.linear_regression/gold_prize_predictor_project"
 
 jobs:
   scrape:

@@ -1,3 +1,6 @@
+env:
+  PROJECT_DIR: "01.linear_regression/gold_prize_predictor_project"
+
 name: Update gold prices
 
 on:

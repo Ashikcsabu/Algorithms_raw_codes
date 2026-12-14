@@ -44,8 +44,16 @@ jobs:
           PA_USER: ${{ secrets.PA_USER }}
           PA_TOKEN: ${{ secrets.PA_TOKEN }}
         run: |
-          curl --fail-with-body -sS -X POST \
+          if [ -z "$PA_USER" ] || [ -z "$PA_TOKEN" ]; then
+            echo "PA_USER or PA_TOKEN secret is empty. Check the repository secret names."
+            exit 1
+          fi
+          URL="https://www.pythonanywhere.com/api/v0/user/$PA_USER/files/path/home/$PA_USER/gold_data/prices.json"
+          echo "Uploading to: $URL"
+          STATUS=$(curl -sS -o response.txt -w "%{http_code}" -X POST \
             -H "Authorization: Token $PA_TOKEN" \
-            -F "content=@$PROJECT_DIR/prices.json" \
-            "https://www.pythonanywhere.com/api/v0/user/$PA_USER/files/path/home/$PA_USER/gold_data/prices.json"
+            -F "content=@$PROJECT_DIR/prices.json" "$URL")
+          echo "HTTP status: $STATUS"
+          head -c 300 response.txt; echo
+          if [ "$STATUS" -ge 400 ]; then exit 1; fi
           echo "Uploaded to PythonAnywhere"
